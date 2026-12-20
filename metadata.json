@@ -1,0 +1,6 @@
+{
+  "name": "Rugby Dodger",
+  "description": "Fast-paced 3-lane arcade rugby dodger. Side-step defenders, chain skip-passes, recycle phases, and sprint 100m to score the match-winning try.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
