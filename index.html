@@ -1718,19 +1718,23 @@
 
           var stride = Math.sin(nowMs * 0.014 + defender.id * 1.7) * 2.5;
 
-          // Ground shadow (shrinks to a subtle shadow dot remaining on the turf when fully tucked)
-          var shadowScale = defender.ghost ? 1 : Math.max(0.28, s);
-          var shadowAlpha = defender.ghost ? 0.28 : 0.28 * (0.65 + 0.35 * Math.min(1, s));
+          // Ground shadow (clean dark turf shadow spot remains when defender is hidden during peak overlap)
+          var shadowScale = defender.ghost ? 1 : Math.max(0.34, s);
+          var shadowAlpha = defender.ghost ? 0.28 : (s < 0.35 ? 0.34 : 0.28 * (0.65 + 0.35 * Math.min(1, s)));
           ctx.fillStyle = 'rgba(0, 0, 0, ' + shadowAlpha.toFixed(3) + ')';
           ctx.beginPath();
           ctx.ellipse(cx + 3 * shadowScale, cy + 8 * shadowScale, 30 * shadowScale, 18 * shadowScale, 0, 0, Math.PI * 2);
           ctx.fill();
 
+          // Hide tiny scaled sprite below 0.35 so only the clean shadow spot shows at peak overlap
+          if (!defender.ghost && s < 0.35) {
+            ctx.restore();
+            return;
+          }
+
           ctx.translate(cx, cy);
           if (!defender.ghost && s !== 1) {
-            // Subtle squash-and-stretch during overshoot pop, clean centered shrink down to ~0.15
-            var squash = s > 1 ? (s - 1) * 0.22 : 0;
-            ctx.scale(s + squash, s - squash * 0.55);
+            ctx.scale(s, s);
           }
 
           // Outstretched tackling arms
@@ -2794,7 +2798,7 @@
             }
           }
 
-          // 2b. Snappy cartoon shrink-and-pop spring for overlapping active non-ghost defenders (dy < 62)
+          // 2b. Ultra-snappy shrink-and-pop for actual sprite overlap of active non-ghost defenders (dy < 36)
           for (var od = 0; od < sim.defenders.length; od++) {
             var odDef = sim.defenders[od];
             odDef.isOvertaking = false;
@@ -2807,20 +2811,16 @@
               var defB = sim.defenders[ob];
               if (defB.ghost || defA.channel !== defB.channel) continue;
               var dyOv = Math.abs((defA.y + defA.visualSize / 2) - (defB.y + defB.visualSize / 2));
-              if (dyOv >= 62) continue;
-              var shrinkTarget = dyOv <= 26 ? 0.15 : 0.15 + ((dyOv - 26) / 36) * 0.85;
+              if (dyOv >= 36) continue;
               var aFaster = defA.speed !== defB.speed
                 ? defA.speed > defB.speed
                 : (defA.y < defB.y || (defA.y === defB.y && defA.id > defB.id));
               var slowerDef = aFaster ? defB : defA;
               var fasterDef = aFaster ? defA : defB;
-              if (shrinkTarget < slowerDef._targetScale) {
-                slowerDef._targetScale = shrinkTarget;
-              }
+              slowerDef._targetScale = 0;
               fasterDef.isOvertaking = true;
             }
           }
-          var springDt = deltaTime / 2;
           for (var sdIdx = 0; sdIdx < sim.defenders.length; sdIdx++) {
             var sdDef = sim.defenders[sdIdx];
             if (sdDef.ghost) {
@@ -2829,24 +2829,18 @@
               continue;
             }
             var curS = sdDef.renderScale !== undefined ? sdDef.renderScale : 1;
-            var curV = sdDef.scaleVel !== undefined ? sdDef.scaleVel : 0;
             var tgtS = sdDef.isOvertaking ? 1 : sdDef._targetScale;
-            var shrinking = tgtS < curS;
-            var stiffness = shrinking ? 280 : 380;
-            var damping = shrinking ? 26 : 14;
-            for (var subStep = 0; subStep < 2; subStep++) {
-              var accel = (tgtS - curS) * stiffness - curV * damping;
-              curV += accel * springDt;
-              curS += curV * springDt;
-            }
-            if (curS < 0.12) { curS = 0.12; if (curV < 0) curV = 0; }
-            if (curS > 1.32) { curS = 1.32; if (curV > 0) curV = 0; }
-            if (Math.abs(tgtS - curS) < 0.004 && Math.abs(curV) < 0.02) {
-              curS = tgtS;
-              curV = 0;
+            if (curS !== tgtS) {
+              // Fast ~0.12s linear transition with zero lingering oscillation, snapping cleanly to target
+              var stepRate = deltaTime / 0.12;
+              if (tgtS < curS) {
+                curS = Math.max(tgtS, curS - stepRate);
+              } else {
+                curS = Math.min(tgtS, curS + stepRate);
+              }
             }
             sdDef.renderScale = curS;
-            sdDef.scaleVel = curV;
+            sdDef.scaleVel = 0;
           }
 
           // 3. Check 100m Try Line
