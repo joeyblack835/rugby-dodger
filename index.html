@@ -1793,48 +1793,91 @@
           ctx.restore();
         }
 
-        function drawAttackingPartners(ctx, player, defenders, nowMs, isPlaying) {
+        function createSubmergeState() {
+          return {
+            L: { level: 0, wasSubmerged: false, emergePop: 0 },
+            C: { level: 0, wasSubmerged: false, emergePop: 0 },
+            R: { level: 0, wasSubmerged: false, emergePop: 0 }
+          };
+        }
+
+        function spawnGrassPopBurst(particles, x, y, count) {
+          var bladeColors = ['#15803D', '#16A34A', '#22C55E', '#4ADE80', '#86EFAC'];
+          for (var i = 0; i < count; i++) {
+            var angle = -Math.PI * 0.92 + Math.random() * Math.PI * 0.84;
+            var spd = 50 + Math.random() * 105;
+            particles.push({
+              x: x + (Math.random() - 0.5) * 28,
+              y: y + (Math.random() - 0.5) * 10,
+              vx: Math.cos(angle) * spd,
+              vy: Math.sin(angle) * spd - 24,
+              age: 0,
+              duration: 0.36 + Math.random() * 0.24,
+              size: 4.2 + Math.random() * 3.8,
+              color: bladeColors[i % bladeColors.length],
+              rot: angle + Math.PI / 2,
+              vrot: (Math.random() - 0.5) * 12
+            });
+          }
+        }
+
+        function drawGrassParticles(ctx, particles) {
+          for (var i = 0; i < particles.length; i++) {
+            var pt = particles[i];
+            var life = 1 - Math.min(1, pt.age / pt.duration);
+            if (life <= 0) continue;
+            ctx.save();
+            ctx.globalAlpha = life;
+            ctx.translate(pt.x, pt.y);
+            ctx.rotate(pt.rot);
+            ctx.fillStyle = pt.color;
+            ctx.beginPath();
+            ctx.moveTo(-pt.size * 0.28, pt.size * 0.75);
+            ctx.quadraticCurveTo(pt.size * 0.1, -pt.size * 0.15, 0, -pt.size * 1.05);
+            ctx.quadraticCurveTo(-pt.size * 0.32, -pt.size * 0.1, -pt.size * 0.28, pt.size * 0.75);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+          }
+        }
+
+        function drawAttackingPartners(ctx, player, defenders, nowMs, isPlaying, submergeState) {
           var lanes = [
             { channel: 'L', jersey: '11' },
             { channel: 'C', jersey: '10' },
             { channel: 'R', jersey: '14' }
           ];
-          var ballCenterX = player.x + player.width / 2;
           var baseY = player.y + player.height / 2 + 10;
 
           for (var idx = 0; idx < lanes.length; idx++) {
             var lane = lanes[idx];
             var channel = lane.channel;
             var slotX = SLOTS[channel];
+            var st = submergeState ? submergeState[channel] : { level: 0, wasSubmerged: false, emergePop: 0 };
 
             var isCarrier = !player.isPassing && player.channel === channel;
             var isReceiver = player.isPassing && player.targetChannel === channel;
             var isSender = player.isPassing && player.channel === channel;
             var isDuckedUnderSkip = player.isPassing && player.isPassingLong && channel === 'C';
 
+            // Keep inactive off-ball attackers strictly centered in their lanes (offBallDodgeOffset = 0)
             var offBallDodgeOffset = 0;
             var offBallAlpha = 1;
-            if (!isCarrier && !isReceiver) {
-              var nearbyDefender = defenders.find(function (d) {
-                return d.channel === channel && d.y > 205 && d.y < 410 && !d.ghost;
-              });
-              if (nearbyDefender) {
-                var pushDir = channel === 'L' ? -1 : channel === 'R' ? 1 : (ballCenterX > slotX ? -1 : 1);
-                offBallDodgeOffset = pushDir * 18;
-                offBallAlpha = 0.55;
-              }
-            }
+            var submerge = isCarrier ? 0 : Math.max(0, Math.min(1, st.level));
+            var isFullyCovered = submerge >= 0.96;
 
             var runBob = isPlaying ? Math.sin(nowMs * 0.015 + idx * 1.4) * (isCarrier ? 3.5 : 2.5) : 0;
             var stride = isPlaying ? Math.sin(nowMs * 0.018 + idx * 2.1) * 3.5 : 0;
             var wingStaggerY = channel === 'C' ? 0 : 4;
+            var emergeLift = st.emergePop > 0 ? -Math.sin(st.emergePop * Math.PI) * 5.5 : 0;
             var px = slotX + offBallDodgeOffset;
-            var py = baseY + wingStaggerY + runBob + (isDuckedUnderSkip ? 4 : 0);
+            var py = baseY + wingStaggerY + runBob + (isDuckedUnderSkip ? 4 : 0) + emergeLift;
 
             ctx.save();
             ctx.globalAlpha = offBallAlpha;
 
-            if (isCarrier || isReceiver) {
+            // Active carrier / uncovered receiver ground ring
+            if (isCarrier || (isReceiver && submerge < 0.76)) {
               ctx.save();
               ctx.strokeStyle = isReceiver ? 'rgba(251, 191, 36, 0.78)' : 'rgba(52, 211, 153, 0.72)';
               ctx.lineWidth = 2;
@@ -1845,14 +1888,101 @@
               ctx.restore();
             }
 
+            // Pulsing red-amber dashed tactical ground ring when covered (defender y 250-380)
+            if (submerge > 0.76) {
+              var ringFade = isFullyCovered ? 1 : (submerge - 0.76) / 0.2;
+              var pulseT = 0.5 + 0.5 * Math.sin(nowMs * 0.014 + idx * 1.1);
+              var rr = Math.round(239 + (251 - 239) * pulseT);
+              var gg = Math.round(68 + (191 - 68) * pulseT);
+              var bb = Math.round(68 + (36 - 68) * pulseT);
+              var tacR = 22.5 + pulseT * 3;
+              ctx.save();
+              ctx.globalAlpha = ringFade * (0.72 + pulseT * 0.28);
+              ctx.strokeStyle = 'rgb(' + rr + ',' + gg + ',' + bb + ')';
+              ctx.lineWidth = 2.3;
+              ctx.setLineDash([6, 4]);
+              ctx.lineDashOffset = -(nowMs * 0.03);
+              ctx.beginPath();
+              ctx.ellipse(px, baseY + wingStaggerY + 4, tacR, tacR * 0.62, 0, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.restore();
+            }
+
+            // Fully submerged under turf: show only swaying grass blades inside the tactical ring
+            if (isFullyCovered) {
+              ctx.save();
+              ctx.translate(px, baseY + wingStaggerY + 4);
+              var swayBase = isPlaying ? Math.sin(nowMs * 0.009 + idx * 2.1) * 1.6 : 0;
+              var tufts = [-11, -5, 0, 6, 12];
+              ctx.lineCap = 'round';
+              ctx.strokeStyle = '#166534';
+              ctx.lineWidth = 2.2;
+              for (var tf = 0; tf < tufts.length; tf++) {
+                var tx = tufts[tf];
+                var h = 5 + ((tf + idx) % 3) * 2.5;
+                ctx.beginPath();
+                ctx.moveTo(tx, 3);
+                ctx.lineTo(tx + swayBase + (tf % 2 === 0 ? -1.8 : 1.8), 3 - h);
+                ctx.stroke();
+              }
+              ctx.strokeStyle = '#22C55E';
+              ctx.lineWidth = 1.4;
+              for (var tf2 = 0; tf2 < tufts.length; tf2++) {
+                var tx2 = tufts[tf2] + 1;
+                var h2 = 4 + ((tf2 + idx + 1) % 3) * 2.2;
+                ctx.beginPath();
+                ctx.moveTo(tx2, 2);
+                ctx.lineTo(tx2 + swayBase * 0.9 + (tf2 % 2 === 0 ? 1.5 : -1.5), 2 - h2);
+                ctx.stroke();
+              }
+              ctx.restore();
+              ctx.restore();
+              continue;
+            }
+
+            ctx.save();
+            ctx.globalAlpha = Math.max(0.15, 1 - submerge * 0.85);
             ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
             ctx.beginPath();
             ctx.ellipse(px + 2, py + 7, 22, 13, 0, 0, Math.PI * 2);
             ctx.fill();
+            ctx.restore();
 
-            ctx.translate(px, py);
+            ctx.translate(px, py + submerge * 7);
+
+            // Progressive bottom-up jagged turf clip mask
+            var seamY = 25 - submerge * 51;
+            var jaggedPoints = null;
+            if (submerge > 0.01) {
+              jaggedPoints = [];
+              var steps = 10;
+              var spanLeft = -32;
+              var spanRight = 32;
+              for (var jp = 0; jp <= steps; jp++) {
+                var jt = jp / steps;
+                var jx = spanLeft + (spanRight - spanLeft) * jt;
+                var tooth = (jp % 2 === 0 ? -3.4 : 2.8) + Math.sin(nowMs * 0.012 + jp * 1.9 + idx) * 1.1;
+                jaggedPoints.push({ x: jx, y: seamY + tooth });
+              }
+
+              ctx.save();
+              ctx.beginPath();
+              ctx.moveTo(spanLeft - 6, -42);
+              ctx.lineTo(spanRight + 6, -42);
+              ctx.lineTo(jaggedPoints[jaggedPoints.length - 1].x, jaggedPoints[jaggedPoints.length - 1].y);
+              for (var jRev = jaggedPoints.length - 2; jRev >= 0; jRev--) {
+                ctx.lineTo(jaggedPoints[jRev].x, jaggedPoints[jRev].y);
+              }
+              ctx.closePath();
+              ctx.clip();
+            }
+
             if (isDuckedUnderSkip) {
               ctx.scale(0.92, 0.92);
+            }
+            if (st.emergePop > 0) {
+              var popAmt = Math.sin(st.emergePop * Math.PI);
+              ctx.scale(1 + popAmt * 0.18, 1 + popAmt * 0.12);
             }
 
             if (isSender) {
@@ -1932,6 +2062,42 @@
             ctx.fillStyle = '#FFFFFF';
             ctx.textAlign = 'center';
             ctx.fillText(lane.jersey, 0, 8.5);
+
+            // End clip mask & draw jagged turf-colored mask lip with grass blades
+            if (jaggedPoints) {
+              ctx.restore();
+
+              ctx.save();
+              ctx.beginPath();
+              ctx.moveTo(jaggedPoints[0].x, jaggedPoints[0].y);
+              for (var jf = 1; jf < jaggedPoints.length; jf++) {
+                ctx.lineTo(jaggedPoints[jf].x, jaggedPoints[jf].y);
+              }
+              ctx.lineTo(jaggedPoints[jaggedPoints.length - 1].x, seamY + 9);
+              ctx.lineTo(jaggedPoints[0].x, seamY + 9);
+              ctx.closePath();
+              var turfGrad = ctx.createLinearGradient(0, seamY - 3, 0, seamY + 9);
+              turfGrad.addColorStop(0, '#14532D');
+              turfGrad.addColorStop(0.55, '#0F5232');
+              turfGrad.addColorStop(1, 'rgba(13, 79, 48, 0)');
+              ctx.fillStyle = turfGrad;
+              ctx.fill();
+
+              var bladeSway = isPlaying ? Math.sin(nowMs * 0.011 + idx * 1.7) * 1.6 : 0;
+              ctx.lineCap = 'round';
+              for (var gb = 1; gb < jaggedPoints.length - 1; gb++) {
+                var gp = jaggedPoints[gb];
+                var bladeH = 5.5 + ((gb * 7 + idx * 3) % 4) * 1.6;
+                var lean = (gb % 2 === 0 ? -2.2 : 2.2) + bladeSway;
+                ctx.strokeStyle = gb % 3 === 0 ? '#4ADE80' : gb % 2 === 0 ? '#22C55E' : '#15803D';
+                ctx.lineWidth = gb % 2 === 0 ? 1.8 : 2.2;
+                ctx.beginPath();
+                ctx.moveTo(gp.x, gp.y + 3);
+                ctx.quadraticCurveTo(gp.x + lean * 0.4, gp.y - bladeH * 0.45, gp.x + lean, gp.y - bladeH);
+                ctx.stroke();
+              }
+              ctx.restore();
+            }
 
             ctx.restore();
           }
@@ -2219,8 +2385,9 @@
             drawDefender(ctx, defenders[d], nowMs);
           }
 
-          drawAttackingPartners(ctx, player, defenders, nowMs, isPlaying);
+          drawAttackingPartners(ctx, player, defenders, nowMs, isPlaying, sim.submerge);
           drawPlayerBall(ctx, player, nowMs, isPlaying);
+          drawGrassParticles(ctx, sim.grassParticles);
 
           for (var c = 0; c < callouts.length; c++) {
             var co = callouts[c];
@@ -2277,6 +2444,8 @@
             densities: activeMode === 'blitz' ? getBlitzDensities(1) : getDefaultDensities(),
             speeds: activeMode === 'blitz' ? getBlitzSpeeds(1) : getDefaultSpeeds(),
             queue: [],
+            submerge: createSubmergeState(),
+            grassParticles: [],
             lastTimestamp: null
           };
         }
@@ -2566,6 +2735,83 @@
             }
           }
 
+          function buildCollisionPayload(isPassingHit, warning22) {
+            if (sim.phase < sim.phaseLimit && !isPassingHit) {
+              soundEngine.playRuckSecured();
+              return {
+                kind: 'BALL_SECURED',
+                primaryTitle: 'BALL SECURED!',
+                primaryTone: sim.phase < sim.phaseLimit - 1 ? 'steel' : 'amber',
+                subText: sim.phase < sim.phaseLimit - 1 ? '-1 Shield (1 Left)' : '0 Shields Left',
+                buttonText: 'RESUME ATTACK',
+                playerScored: sim.playerScored,
+                gameScored: sim.gameScored,
+                conceded: false,
+                turnover: false,
+                warning22: warning22,
+                isTry: false
+              };
+            }
+
+            soundEngine.playTurnover();
+            var interceptTitle = isPassingHit ? 'BALL INTERCEPTED!' : 'TURNOVER!';
+
+            if ((sim.turnovers === 0 && !isPassingHit) || (sim.turnovers === 1 && !warning22)) {
+              return {
+                kind: 'TURNOVER',
+                primaryTitle: interceptTitle,
+                primaryTone: 'orange',
+                subText: '+1 Turnover',
+                buttonText: 'RESTART DRIVE',
+                playerScored: sim.playerScored,
+                gameScored: sim.gameScored,
+                conceded: false,
+                turnover: true,
+                warning22: warning22,
+                isTry: false
+              };
+            }
+
+            var nextOppScore = sim.gameScored + 1;
+            if (sim.gameScored === 3) {
+              personalBest.mostDefendersBeaten = Math.max(personalBest.mostDefendersBeaten, sim.avoidedCount);
+              savePersonalBest(personalBest);
+              syncBestUI();
+              return {
+                kind: 'GAME_OVER_LOSS',
+                primaryTitle: interceptTitle,
+                primaryTone: 'orange',
+                secondaryTitle: 'GOAL CONCEDED!',
+                secondaryTone: 'red',
+                tertiaryTitle: 'FULL TIME · DEFEAT',
+                subText: sim.playerScored + ' - ' + nextOppScore,
+                buttonText: 'PLAY AGAIN',
+                playerScored: sim.playerScored,
+                gameScored: nextOppScore,
+                conceded: true,
+                turnover: true,
+                warning22: warning22,
+                isTry: false
+              };
+            }
+
+            return {
+              kind: 'GOAL_CONCEDED',
+              primaryTitle: interceptTitle,
+              primaryTone: 'orange',
+              secondaryTitle: 'GOAL CONCEDED!',
+              secondaryTone: 'red',
+              subText: 'Opponent Converts',
+              buttonText: 'START ATTACK',
+              playerScored: sim.playerScored,
+              gameScored: nextOppScore,
+              conceded: true,
+              turnover: true,
+              warning22: warning22,
+              isTry: false
+            };
+          }
+
           // 2. Update Defenders & Collisions
           for (var i = 0; i < sim.defenders.length; i++) {
             var defender = sim.defenders[i];
@@ -2579,83 +2825,7 @@
 
             if (hit) {
               var warning22 = sim.scrollY < getScrollY(22);
-              var payload;
-
-              if (sim.phase < sim.phaseLimit && !sim.player.isPassing) {
-                soundEngine.playRuckSecured();
-                payload = {
-                  kind: 'BALL_SECURED',
-                  primaryTitle: 'BALL SECURED!',
-                  primaryTone: sim.phase < sim.phaseLimit - 1 ? 'steel' : 'amber',
-                  subText: sim.phase < sim.phaseLimit - 1 ? '-1 Shield (1 Left)' : '0 Shields Left',
-                  buttonText: 'RESUME ATTACK',
-                  playerScored: sim.playerScored,
-                  gameScored: sim.gameScored,
-                  conceded: false,
-                  turnover: false,
-                  warning22: warning22,
-                  isTry: false
-                };
-              } else {
-                soundEngine.playTurnover();
-                var interceptTitle = sim.player.isPassing ? 'BALL INTERCEPTED!' : 'TURNOVER!';
-
-                if ((sim.turnovers === 0 && !sim.player.isPassing) || (sim.turnovers === 1 && !warning22)) {
-                  payload = {
-                    kind: 'TURNOVER',
-                    primaryTitle: interceptTitle,
-                    primaryTone: 'orange',
-                    subText: '+1 Turnover',
-                    buttonText: 'RESTART DRIVE',
-                    playerScored: sim.playerScored,
-                    gameScored: sim.gameScored,
-                    conceded: false,
-                    turnover: true,
-                    warning22: warning22,
-                    isTry: false
-                  };
-                } else {
-                  var nextOppScore = sim.gameScored + 1;
-                  if (sim.gameScored === 3) {
-                    personalBest.mostDefendersBeaten = Math.max(personalBest.mostDefendersBeaten, sim.avoidedCount);
-                    savePersonalBest(personalBest);
-                    syncBestUI();
-                    payload = {
-                      kind: 'GAME_OVER_LOSS',
-                      primaryTitle: interceptTitle,
-                      primaryTone: 'orange',
-                      secondaryTitle: 'GOAL CONCEDED!',
-                      secondaryTone: 'red',
-                      tertiaryTitle: 'FULL TIME · DEFEAT',
-                      subText: sim.playerScored + ' - ' + nextOppScore,
-                      buttonText: 'PLAY AGAIN',
-                      playerScored: sim.playerScored,
-                      gameScored: nextOppScore,
-                      conceded: true,
-                      turnover: true,
-                      warning22: warning22,
-                      isTry: false
-                    };
-                  } else {
-                    payload = {
-                      kind: 'GOAL_CONCEDED',
-                      primaryTitle: interceptTitle,
-                      primaryTone: 'orange',
-                      secondaryTitle: 'GOAL CONCEDED!',
-                      secondaryTone: 'red',
-                      subText: 'Opponent Converts',
-                      buttonText: 'START ATTACK',
-                      playerScored: sim.playerScored,
-                      gameScored: nextOppScore,
-                      conceded: true,
-                      turnover: true,
-                      warning22: warning22,
-                      isTry: false
-                    };
-                  }
-                }
-              }
-
+              var payload = buildCollisionPayload(sim.player.isPassing, warning22);
               drawFrame(timestamp);
               showModal(payload);
               return;
@@ -2781,6 +2951,18 @@
             p.x = p.targetX;
             p.isMoving = false;
             if (p.isPassing) {
+              // If an active defender still covers the receiving lane on arrival, trigger interception
+              var coveringDefender = sim.defenders.find(function (d) {
+                return !d.ghost && d.channel === p.targetChannel && d.y >= 250 && d.y <= 380;
+              });
+              if (coveringDefender) {
+                var arrivalWarning22 = sim.scrollY < getScrollY(22);
+                var arrivalPayload = buildCollisionPayload(true, arrivalWarning22);
+                drawFrame(timestamp);
+                showModal(arrivalPayload);
+                return;
+              }
+
               soundEngine.playCatchThud();
               var existingGhost = sim.defenders.find(function (d) { return d.ghost; });
               if (existingGhost) existingGhost.ghost = false;
@@ -2797,6 +2979,63 @@
             }
           } else {
             p.x += sim.coef * move;
+          }
+
+          // 5b. Update progressive grass-submerge state (receivers stay submerged while covered)
+          var subChannels = ['L', 'C', 'R'];
+          for (var sci = 0; sci < subChannels.length; sci++) {
+            var sch = subChannels[sci];
+            var sst = sim.submerge[sch];
+            var isLaneCarrier = !p.isPassing && p.channel === sch;
+            var targetSub = 0;
+            if (!isLaneCarrier) {
+              for (var sdi = 0; sdi < sim.defenders.length; sdi++) {
+                var sd = sim.defenders[sdi];
+                if (sd.channel !== sch || sd.ghost) continue;
+                var dSub = 0;
+                if (sd.y >= 250 && sd.y <= 380) {
+                  dSub = 1;
+                } else if (sd.y >= 175 && sd.y < 250) {
+                  dSub = (sd.y - 175) / 75;
+                } else if (sd.y > 380 && sd.y <= 418) {
+                  dSub = 1 - (sd.y - 380) / 38;
+                }
+                if (dSub > targetSub) targetSub = dSub;
+              }
+            }
+
+            if (isLaneCarrier) {
+              sst.level = 0;
+            } else {
+              var subDamp = targetSub >= 1 ? 1 : Math.min(1, deltaTime * 18);
+              sst.level += (targetSub - sst.level) * subDamp;
+              if (sst.level > 0.985 && targetSub === 1) sst.level = 1;
+              if (sst.level < 0.015 && targetSub === 0) sst.level = 0;
+            }
+
+            if (sst.level >= 0.3) {
+              sst.wasSubmerged = true;
+            } else if ((targetSub === 0 || isLaneCarrier) && sst.wasSubmerged) {
+              sst.wasSubmerged = false;
+              sst.emergePop = 1;
+              var wingOff = sch === 'C' ? 0 : 4;
+              spawnGrassPopBurst(sim.grassParticles, SLOTS[sch], p.y + p.height / 2 + 10 + wingOff, 12);
+            }
+            sst.emergePop = Math.max(0, sst.emergePop - deltaTime * 4.2);
+          }
+
+          // Update flying grass particles
+          for (var gpi = sim.grassParticles.length - 1; gpi >= 0; gpi--) {
+            var gpt = sim.grassParticles[gpi];
+            gpt.age += deltaTime;
+            if (gpt.age >= gpt.duration) {
+              sim.grassParticles.splice(gpi, 1);
+              continue;
+            }
+            gpt.x += gpt.vx * deltaTime;
+            gpt.y += gpt.vy * deltaTime;
+            gpt.vy += 240 * deltaTime;
+            gpt.rot += gpt.vrot * deltaTime;
           }
 
           // 6. Scroll Pitch & Zone Speed
@@ -2854,6 +3093,8 @@
             }
             sim.player.speed = 170 * sim.coef;
             sim.queue = [];
+            sim.submerge = createSubmergeState();
+            sim.grassParticles = [];
             sim.lastTimestamp = null;
 
             modal = null;
@@ -2865,6 +3106,8 @@
 
           sim.defenders = [];
           sim.callouts = [];
+          sim.submerge = createSubmergeState();
+          sim.grassParticles = [];
           sim.nextDefenderTime = 1;
           sim.player = createInitialPlayer(sim.coef);
 

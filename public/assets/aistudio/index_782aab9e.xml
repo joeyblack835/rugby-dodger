@@ -1,0 +1,244 @@
+<DomainModel>
+  <Entity name="Organization">
+    
+    <Category name="Identifiers">
+      <Property name="ID" type="UniqueID" comment="System use" />
+      <Property name="Type" type="enum" target="OrganizationType" comment="Own company, travel agency, etc." />
+      <Property name="Slug" type="String" comment="URL-friendly identifier" />
+      <Property name="Name" type="String" comment="Full name" />
+      <Property name="ShortName" type="String" comment="Abbreviation" />
+    </Category>
+
+    <Category name="Contact Info">
+      <Property name="Address" type="String" />
+      <Property name="City" type="String" />
+      <Property name="State" type="String" />
+      <Property name="ZIP" type="String" />
+      <Property name="Country" type="enum" target="Country" />
+      <Property name="Email" type="String" />
+      <Property name="Site" type="String" />
+      <Property name="MainPhone" type="String" />
+    </Category>
+
+    <Category name="Operational Data">
+      <Property name="Status" type="enum" target="OrganizationStatus" />
+      <Property name="CurrentStatus" type="enum" target="CurrentStatus" />
+      <Property name="Timezone" type="enum" target="Timezone" />
+      <Link name="SalesRep" target="User" />
+    </Category>
+
+    <Category name="Media">
+      <Link name="Logo" target="Media" />
+      <Link name="Picture" target="Media" />
+    </Category>
+
+    <Category name="Payment Info (Tipalti)">
+      <Property name="PaymentEmail" type="String" />
+      <Property name="PaymentFirstName" type="String" />
+      <Property name="PaymentLastName" type="String" />
+      <Property name="PayableStatus" type="enum" target="PayableStatus" />
+      <Property name="PayableStatusUpdatedAt" type="Timestamp" />
+    </Category>
+
+    <Category name="System Metadata">
+      <Property name="CreatedAt" type="Timestamp" />
+      <Property name="UpdatedAt" type="Timestamp" />
+      <Property name="EmailVerified" type="Boolean" />
+      <Property name="DiskSize" type="Numeric" />
+      <Property name="UserRegisterToken" type="String" />
+    </Category>
+
+    <Category name="Notes">
+      <Property name="Details" type="Text" comment="Wire/payment notes" />
+      <Property name="Notes" type="Text" comment="Admin notes" />
+    </Category>
+
+    <Category name="Relations">
+      <Link name="Contacts" target="Contacts" />
+      <Link name="Documents" target="Media" />
+    </Category>
+
+  </Entity>
+
+<Entity name="Venue" extends="Organization">
+  
+  <Category name="Identifiers">
+    <Link name="ID" target="Organization" comment="Links venue to parent organization" />
+    <Property name="IsDefault" type="Boolean" comment="Flag for default system venue (Demo)" />
+    <Property name="DemoDataStatus" type="enum" target="DemoDataStatus" />
+  </Category>
+
+  <Category name="Identity">
+    <Property name="Name" type="String" comment="Official name" />
+    <Property name="FeaturedName" type="String" comment="Marketing name" />
+  </Category>
+
+  <Category name="Options">
+    <Property name="Types" type="enum" target="VenueTypes" />
+    <Property name="WeddingVibes" type="enum" target="VenueVibes" />
+    <Property name="VenueProvides" type="enum" target="VenueServices" />
+  </Category>
+
+  <Category name="Tax &amp; Service">
+    <Property name="Tax" type="Decimal" />
+    <Property name="ServiceRate" type="Decimal" />
+    <Property name="Comment" type="Text" />
+    <Property name="CommissionType" type="enum" target="CommissionType" />
+    <Property name="CommissionTAPackages" type="Decimal" />
+    <Property name="CommissionTAFoodBeverages" type="Decimal" />
+    <Property name="CommissionTAItems" type="Decimal" />
+  </Category>
+
+  <Category name="Accommodations Details">
+    <Property name="AccommodationCommissionType" type="enum" target="CommissionType" />
+    <Property name="AccommodationCommission" type="Decimal" />
+    <Property name="AccommodationWholesale" type="Boolean" />
+  </Category>
+
+  <Category name="Relationships">
+    <Link name="Region" target="Region" />
+    <Link name="Destination" target="Destination" />
+    <Link name="Location" target="Location" />
+    <Link name="Brand" target="Brand" />
+  </Category>
+
+  <Category name="Status">
+    <Property name="Active" type="Boolean" comment="0/1 toggle" />
+    <Property name="IsFeatured" type="Boolean" />
+  </Category>
+
+  <Category name="Capacity">
+    <Property name="GuestCapacity" type="String" />
+  </Category>
+
+  <Category name="Event Settings">
+    <Property name="NonGuest" type="Boolean" comment="Open to non-residents" />
+    <Property name="OneEvent" type="Boolean" comment="One event at the same time" />
+    <Property name="PreBookingExpire" type="Integer" comment="Days until hold expires" />
+    <Property name="AllowWeddingServices" type="Boolean" />
+  </Category>
+
+  <Category name="Contact Data">
+    <Link name="Picture" target="Media" />
+    <Property name="PictureExtension" type="String" />
+    <Link name="Logo" target="Media" />
+    <Property name="Phone" type="String" />
+    <Property name="TollFree" type="String" />
+  </Category>
+
+  <Category name="Descriptions">
+    <Property name="Comment" type="Text" />
+    <Property name="Details" type="Text" />
+  </Category>
+
+  <Category name="System Use">
+    <Link name="UpdatedBy" target="User" />
+    <Property name="UpdatedAt" type="Timestamp" />
+  </Category>
+
+</Entity>
+
+  <Entity name="Vendor" extends="Organization">
+    
+    <Category name="Identifiers">
+      <Link name="ID" target="Organization" comment="Links vendor to parent organization" />
+    </Category>
+
+    <Category name="Financials">
+      <Property name="TaxRate" type="Decimal" comment="Percentage for tax" />
+      <Property name="TaxServiceRate" type="Decimal" comment="Percentage for service-related tax" />
+      <Property name="WOMIServiceRate" type="Decimal" comment="WOMI service rate" />
+    </Category>
+
+    <Category name="Commission">
+      <Property name="CommissionType" type="enum" target="CommissionType" comment="Toggle for prices commission" />
+      <Property name="CommissionRate" type="Decimal" comment="Commission percentage" />
+      <Property name="CommissionNote" type="String" comment="Notes regarding commissions" />
+    </Category>
+
+    <Category name="Documentation">
+      <Property name="AdminNotes" type="String" comment="Internal administrative comments" />
+      <Property name="PaymentNotes" type="String" comment="Instructions or details for billing/payments" />
+      <Property name="TaxComment" type="String" comment="Tax comment" />
+    </Category>
+
+    <Category name="Media">
+      <Property name="PictureExtension" type="String" comment="File type for organization logo/images" />
+    </Category>
+
+    <Category name="Vendor Options">
+      <Property name="VendorTypes" type="enum" target="VendorTypes" comment="Vendor types (Coordinator, etc.)" />
+      <Link name="Region" target="Region" />
+      <Link name="Destination" target="Destination" />
+      <Link name="Location" target="Location" />
+    </Category>
+
+  </Entity>
+
+  <Entity name="Customer" extends="Organization">
+    
+    <Category name="Identifiers">
+      <Link name="ID" target="Organization" comment="Links customer to parent organization" />
+    </Category>
+
+    <Category name="Relationships">
+      <Property name="HaveAgency" type="Boolean" comment="Customer has agency" />
+      <Link name="Coordinator" target="User" comment="Assigned primary coordinator" />
+      <Link name="Planner" target="User" comment="Assigned primary planner" />
+      <Link name="Responsible" target="User" comment="Person responsible for account management" />
+      <Link name="Owner" target="Organization" comment="Whose customer" />
+    </Category>
+
+    <Category name="Media">
+      <Link name="Picture" target="Image" comment="Reference to the primary profile/brand image" />
+    </Category>
+
+    <Category name="Configuration">
+      <Link name="DefaultEvent" target="Event" comment="Primary linked event" />
+      <Link name="WOMITravelAgent" target="User" comment="WOMI Travel Agent (if Whose customer = WOMI)" />
+    </Category>
+
+  </Entity>
+
+  <!-- Enums -->
+
+  <Enum name="OrganizationType">
+    <Option value="OwnCompany" />
+    <Option value="TravelAgency" />
+    <Option value="Planner" />
+    <Option value="Venue" />
+    <Option value="Vendor" />
+  </Enum>
+
+  <Enum name="OrganizationStatus">
+    <Option value="Active" />
+    <Option value="Inactive" />
+    <Option value="Archived" />
+  </Enum>
+
+  <Enum name="CurrentStatus">
+    <Option value="WaitingEmailVerification" />
+    <Option value="WaitingAgreement" />
+    <Option value="HaveAgreement" />
+    <Option value="Prospect" />
+    <Option value="InvitationSent" />
+    <Option value="GoingToBeInvited" />
+    <Option value="WaitingSalesAgreement" />
+  </Enum>
+
+  <Enum name="PayableStatus">
+    <Option value="NoAccount" />
+    <Option value="Pending" />
+    <Option value="Unpayable" />
+    <Option value="Payable" />
+  </Enum>
+
+  <Enum name="Country" source="ISO-3166" />
+  <Enum name="Timezone" source="IANA" />
+
+  <Enum name="VendorTypes">
+    <Option value="Coordinator" />
+    <!-- Add other vendor specific types here -->
+  </Enum>
+
+</DomainModel>

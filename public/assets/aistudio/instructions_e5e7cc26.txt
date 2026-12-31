@@ -1,0 +1,1 @@
+Update the visuals and micro-animations in my index.html (Rugby Dodger) file while strictly preserving all current movement physics, speeds, hitboxes, and the logic of findExit() and markGhostAhead().
