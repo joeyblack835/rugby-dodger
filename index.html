@@ -1801,45 +1801,11 @@
           };
         }
 
-        function spawnGrassPopBurst(particles, x, y, count) {
-          var bladeColors = ['#15803D', '#16A34A', '#22C55E', '#4ADE80', '#86EFAC'];
-          for (var i = 0; i < count; i++) {
-            var angle = -Math.PI * 0.92 + Math.random() * Math.PI * 0.84;
-            var spd = 50 + Math.random() * 105;
-            particles.push({
-              x: x + (Math.random() - 0.5) * 28,
-              y: y + (Math.random() - 0.5) * 10,
-              vx: Math.cos(angle) * spd,
-              vy: Math.sin(angle) * spd - 24,
-              age: 0,
-              duration: 0.36 + Math.random() * 0.24,
-              size: 4.2 + Math.random() * 3.8,
-              color: bladeColors[i % bladeColors.length],
-              rot: angle + Math.PI / 2,
-              vrot: (Math.random() - 0.5) * 12
-            });
-          }
-        }
-
-        function drawGrassParticles(ctx, particles) {
-          for (var i = 0; i < particles.length; i++) {
-            var pt = particles[i];
-            var life = 1 - Math.min(1, pt.age / pt.duration);
-            if (life <= 0) continue;
-            ctx.save();
-            ctx.globalAlpha = life;
-            ctx.translate(pt.x, pt.y);
-            ctx.rotate(pt.rot);
-            ctx.fillStyle = pt.color;
-            ctx.beginPath();
-            ctx.moveTo(-pt.size * 0.28, pt.size * 0.75);
-            ctx.quadraticCurveTo(pt.size * 0.1, -pt.size * 0.15, 0, -pt.size * 1.05);
-            ctx.quadraticCurveTo(-pt.size * 0.32, -pt.size * 0.1, -pt.size * 0.28, pt.size * 0.75);
-            ctx.closePath();
-            ctx.fill();
-            ctx.restore();
-          }
-        }
+        // Reusable offscreen buffer for smooth horizontal gradient fade into the pitch surface
+        var partnerFadeCanvas = document.createElement('canvas');
+        partnerFadeCanvas.width = 96;
+        partnerFadeCanvas.height = 96;
+        var partnerFadeCtx = partnerFadeCanvas.getContext('2d');
 
         function drawAttackingPartners(ctx, player, defenders, nowMs, isPlaying, submergeState) {
           var lanes = [
@@ -1908,34 +1874,8 @@
               ctx.restore();
             }
 
-            // Fully submerged under turf: show only swaying grass blades inside the tactical ring
+            // Fully submerged under pitch: leave only the clean pulsing red-amber dashed tactical ground ring
             if (isFullyCovered) {
-              ctx.save();
-              ctx.translate(px, baseY + wingStaggerY + 4);
-              var swayBase = isPlaying ? Math.sin(nowMs * 0.009 + idx * 2.1) * 1.6 : 0;
-              var tufts = [-11, -5, 0, 6, 12];
-              ctx.lineCap = 'round';
-              ctx.strokeStyle = '#166534';
-              ctx.lineWidth = 2.2;
-              for (var tf = 0; tf < tufts.length; tf++) {
-                var tx = tufts[tf];
-                var h = 5 + ((tf + idx) % 3) * 2.5;
-                ctx.beginPath();
-                ctx.moveTo(tx, 3);
-                ctx.lineTo(tx + swayBase + (tf % 2 === 0 ? -1.8 : 1.8), 3 - h);
-                ctx.stroke();
-              }
-              ctx.strokeStyle = '#22C55E';
-              ctx.lineWidth = 1.4;
-              for (var tf2 = 0; tf2 < tufts.length; tf2++) {
-                var tx2 = tufts[tf2] + 1;
-                var h2 = 4 + ((tf2 + idx + 1) % 3) * 2.2;
-                ctx.beginPath();
-                ctx.moveTo(tx2, 2);
-                ctx.lineTo(tx2 + swayBase * 0.9 + (tf2 % 2 === 0 ? 1.5 : -1.5), 2 - h2);
-                ctx.stroke();
-              }
-              ctx.restore();
               ctx.restore();
               continue;
             }
@@ -1948,155 +1888,125 @@
             ctx.fill();
             ctx.restore();
 
-            ctx.translate(px, py + submerge * 7);
+            var drawX = px;
+            var drawY = py + submerge * 7;
+            var useSoftFade = submerge > 0.01 && partnerFadeCtx;
+            var targetCtx = useSoftFade ? partnerFadeCtx : ctx;
 
-            // Progressive bottom-up jagged turf clip mask
-            var seamY = 25 - submerge * 51;
-            var jaggedPoints = null;
-            if (submerge > 0.01) {
-              jaggedPoints = [];
-              var steps = 10;
-              var spanLeft = -32;
-              var spanRight = 32;
-              for (var jp = 0; jp <= steps; jp++) {
-                var jt = jp / steps;
-                var jx = spanLeft + (spanRight - spanLeft) * jt;
-                var tooth = (jp % 2 === 0 ? -3.4 : 2.8) + Math.sin(nowMs * 0.012 + jp * 1.9 + idx) * 1.1;
-                jaggedPoints.push({ x: jx, y: seamY + tooth });
-              }
-
-              ctx.save();
-              ctx.beginPath();
-              ctx.moveTo(spanLeft - 6, -42);
-              ctx.lineTo(spanRight + 6, -42);
-              ctx.lineTo(jaggedPoints[jaggedPoints.length - 1].x, jaggedPoints[jaggedPoints.length - 1].y);
-              for (var jRev = jaggedPoints.length - 2; jRev >= 0; jRev--) {
-                ctx.lineTo(jaggedPoints[jRev].x, jaggedPoints[jRev].y);
-              }
-              ctx.closePath();
-              ctx.clip();
+            if (useSoftFade) {
+              partnerFadeCtx.save();
+              partnerFadeCtx.setTransform(1, 0, 0, 1, 0, 0);
+              partnerFadeCtx.clearRect(0, 0, partnerFadeCanvas.width, partnerFadeCanvas.height);
+              partnerFadeCtx.globalCompositeOperation = 'source-over';
+              partnerFadeCtx.globalAlpha = 1;
+              partnerFadeCtx.translate(48, 48);
+            } else {
+              ctx.translate(drawX, drawY);
             }
 
             if (isDuckedUnderSkip) {
-              ctx.scale(0.92, 0.92);
+              targetCtx.scale(0.92, 0.92);
             }
             if (st.emergePop > 0) {
               var popAmt = Math.sin(st.emergePop * Math.PI);
-              ctx.scale(1 + popAmt * 0.18, 1 + popAmt * 0.12);
+              targetCtx.scale(1 + popAmt * 0.18, 1 + popAmt * 0.12);
             }
 
             if (isSender) {
-              ctx.rotate(SLOTS[player.targetChannel] > slotX ? 0.25 : -0.25);
+              targetCtx.rotate(SLOTS[player.targetChannel] > slotX ? 0.25 : -0.25);
             } else if (isReceiver) {
-              ctx.rotate(SLOTS[player.channel] > slotX ? 0.18 : -0.18);
+              targetCtx.rotate(SLOTS[player.channel] > slotX ? 0.18 : -0.18);
             }
 
             // Running boots
-            ctx.fillStyle = '#0F172A';
-            ctx.beginPath();
-            ctx.ellipse(-8, 13 + stride, 4.5, 7, 0.08, 0, Math.PI * 2);
-            ctx.ellipse(8, 13 - stride, 4.5, 7, -0.08, 0, Math.PI * 2);
-            ctx.fill();
+            targetCtx.fillStyle = '#0F172A';
+            targetCtx.beginPath();
+            targetCtx.ellipse(-8, 13 + stride, 4.5, 7, 0.08, 0, Math.PI * 2);
+            targetCtx.ellipse(8, 13 - stride, 4.5, 7, -0.08, 0, Math.PI * 2);
+            targetCtx.fill();
 
             // Arms
-            ctx.strokeStyle = '#E6B48A';
-            ctx.lineWidth = 6.5;
-            ctx.lineCap = 'round';
-            ctx.beginPath();
+            targetCtx.strokeStyle = '#E6B48A';
+            targetCtx.lineWidth = 6.5;
+            targetCtx.lineCap = 'round';
+            targetCtx.beginPath();
             if (isCarrier) {
-              ctx.moveTo(-18, -1);
-              ctx.quadraticCurveTo(-22, -13, -10, -20);
-              ctx.moveTo(18, -1);
-              ctx.quadraticCurveTo(22, -13, 10, -20);
+              targetCtx.moveTo(-18, -1);
+              targetCtx.quadraticCurveTo(-22, -13, -10, -20);
+              targetCtx.moveTo(18, -1);
+              targetCtx.quadraticCurveTo(22, -13, 10, -20);
             } else if (isReceiver) {
               var reachSide = SLOTS[player.channel] < slotX ? -1 : 1;
-              ctx.moveTo(-18, -1);
-              ctx.quadraticCurveTo(-22 + reachSide * 5, -14, -9 + reachSide * 6, -21);
-              ctx.moveTo(18, -1);
-              ctx.quadraticCurveTo(22 + reachSide * 5, -14, 9 + reachSide * 6, -21);
+              targetCtx.moveTo(-18, -1);
+              targetCtx.quadraticCurveTo(-22 + reachSide * 5, -14, -9 + reachSide * 6, -21);
+              targetCtx.moveTo(18, -1);
+              targetCtx.quadraticCurveTo(22 + reachSide * 5, -14, 9 + reachSide * 6, -21);
             } else if (isSender) {
               var passSide = SLOTS[player.targetChannel] > slotX ? 1 : -1;
-              ctx.moveTo(-18, 0);
-              ctx.quadraticCurveTo(-23, -8, -17, -14);
-              ctx.moveTo(18, 0);
-              ctx.quadraticCurveTo(24 * passSide, -12, 22 * passSide, -18);
+              targetCtx.moveTo(-18, 0);
+              targetCtx.quadraticCurveTo(-23, -8, -17, -14);
+              targetCtx.moveTo(18, 0);
+              targetCtx.quadraticCurveTo(24 * passSide, -12, 22 * passSide, -18);
             } else {
-              ctx.moveTo(-19, -1);
-              ctx.quadraticCurveTo(-25, -8 + stride * 0.6, -20, -14 + stride * 0.6);
-              ctx.moveTo(19, -1);
-              ctx.quadraticCurveTo(25, -8 - stride * 0.6, 20, -14 - stride * 0.6);
+              targetCtx.moveTo(-19, -1);
+              targetCtx.quadraticCurveTo(-25, -8 + stride * 0.6, -20, -14 + stride * 0.6);
+              targetCtx.moveTo(19, -1);
+              targetCtx.quadraticCurveTo(25, -8 - stride * 0.6, 20, -14 - stride * 0.6);
             }
-            ctx.stroke();
+            targetCtx.stroke();
 
             // Attacking white/teal/gold jersey
-            drawRoundedRect(ctx, -21, -11, 42, 23, 10);
-            ctx.fillStyle = '#F8FAFC';
-            ctx.fill();
-            ctx.lineWidth = 1.8;
-            ctx.strokeStyle = '#0F172A';
-            ctx.stroke();
+            drawRoundedRect(targetCtx, -21, -11, 42, 23, 10);
+            targetCtx.fillStyle = '#F8FAFC';
+            targetCtx.fill();
+            targetCtx.lineWidth = 1.8;
+            targetCtx.strokeStyle = '#0F172A';
+            targetCtx.stroke();
 
-            ctx.fillStyle = '#0F766E';
-            ctx.fillRect(-19.5, -3, 39, 7);
+            targetCtx.fillStyle = '#0F766E';
+            targetCtx.fillRect(-19.5, -3, 39, 7);
 
-            ctx.fillStyle = '#F59E0B';
-            ctx.beginPath();
-            ctx.ellipse(-16, 0, 5.5, 9, -0.15, 0, Math.PI * 2);
-            ctx.ellipse(16, 0, 5.5, 9, 0.15, 0, Math.PI * 2);
-            ctx.fill();
+            targetCtx.fillStyle = '#F59E0B';
+            targetCtx.beginPath();
+            targetCtx.ellipse(-16, 0, 5.5, 9, -0.15, 0, Math.PI * 2);
+            targetCtx.ellipse(16, 0, 5.5, 9, 0.15, 0, Math.PI * 2);
+            targetCtx.fill();
 
-            ctx.fillStyle = '#1E293B';
-            ctx.beginPath();
-            ctx.arc(0, -3, 9.5, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.lineWidth = 1.2;
-            ctx.strokeStyle = '#334155';
-            ctx.stroke();
+            targetCtx.fillStyle = '#1E293B';
+            targetCtx.beginPath();
+            targetCtx.arc(0, -3, 9.5, 0, Math.PI * 2);
+            targetCtx.fill();
+            targetCtx.lineWidth = 1.2;
+            targetCtx.strokeStyle = '#334155';
+            targetCtx.stroke();
 
-            ctx.fillStyle = '#E6B48A';
-            ctx.beginPath();
-            ctx.arc(0, -8, 5, Math.PI, Math.PI * 2);
-            ctx.fill();
+            targetCtx.fillStyle = '#E6B48A';
+            targetCtx.beginPath();
+            targetCtx.arc(0, -8, 5, Math.PI, Math.PI * 2);
+            targetCtx.fill();
 
-            ctx.font = '800 9px "Barlow Condensed", "Arial Narrow", sans-serif';
-            ctx.fillStyle = '#FFFFFF';
-            ctx.textAlign = 'center';
-            ctx.fillText(lane.jersey, 0, 8.5);
+            targetCtx.font = '800 9px "Barlow Condensed", "Arial Narrow", sans-serif';
+            targetCtx.fillStyle = '#FFFFFF';
+            targetCtx.textAlign = 'center';
+            targetCtx.fillText(lane.jersey, 0, 8.5);
 
-            // End clip mask & draw jagged turf-colored mask lip with grass blades
-            if (jaggedPoints) {
-              ctx.restore();
+            // Smooth horizontal soft-gradient blend into pitch surface (bottom up)
+            if (useSoftFade) {
+              partnerFadeCtx.restore();
+              var fadeBottom = 48 + (30 - submerge * 54);
+              var fadeTop = fadeBottom - 18;
+              var fadeGrad = partnerFadeCtx.createLinearGradient(0, fadeTop, 0, fadeBottom);
+              fadeGrad.addColorStop(0, 'rgba(0, 0, 0, 1)');
+              fadeGrad.addColorStop(0.55, 'rgba(0, 0, 0, 0.42)');
+              fadeGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+              partnerFadeCtx.save();
+              partnerFadeCtx.setTransform(1, 0, 0, 1, 0, 0);
+              partnerFadeCtx.globalCompositeOperation = 'destination-in';
+              partnerFadeCtx.fillStyle = fadeGrad;
+              partnerFadeCtx.fillRect(0, 0, partnerFadeCanvas.width, partnerFadeCanvas.height);
+              partnerFadeCtx.restore();
 
-              ctx.save();
-              ctx.beginPath();
-              ctx.moveTo(jaggedPoints[0].x, jaggedPoints[0].y);
-              for (var jf = 1; jf < jaggedPoints.length; jf++) {
-                ctx.lineTo(jaggedPoints[jf].x, jaggedPoints[jf].y);
-              }
-              ctx.lineTo(jaggedPoints[jaggedPoints.length - 1].x, seamY + 9);
-              ctx.lineTo(jaggedPoints[0].x, seamY + 9);
-              ctx.closePath();
-              var turfGrad = ctx.createLinearGradient(0, seamY - 3, 0, seamY + 9);
-              turfGrad.addColorStop(0, '#14532D');
-              turfGrad.addColorStop(0.55, '#0F5232');
-              turfGrad.addColorStop(1, 'rgba(13, 79, 48, 0)');
-              ctx.fillStyle = turfGrad;
-              ctx.fill();
-
-              var bladeSway = isPlaying ? Math.sin(nowMs * 0.011 + idx * 1.7) * 1.6 : 0;
-              ctx.lineCap = 'round';
-              for (var gb = 1; gb < jaggedPoints.length - 1; gb++) {
-                var gp = jaggedPoints[gb];
-                var bladeH = 5.5 + ((gb * 7 + idx * 3) % 4) * 1.6;
-                var lean = (gb % 2 === 0 ? -2.2 : 2.2) + bladeSway;
-                ctx.strokeStyle = gb % 3 === 0 ? '#4ADE80' : gb % 2 === 0 ? '#22C55E' : '#15803D';
-                ctx.lineWidth = gb % 2 === 0 ? 1.8 : 2.2;
-                ctx.beginPath();
-                ctx.moveTo(gp.x, gp.y + 3);
-                ctx.quadraticCurveTo(gp.x + lean * 0.4, gp.y - bladeH * 0.45, gp.x + lean, gp.y - bladeH);
-                ctx.stroke();
-              }
-              ctx.restore();
+              ctx.drawImage(partnerFadeCanvas, drawX - 48, drawY - 48);
             }
 
             ctx.restore();
@@ -2381,13 +2291,14 @@
             ctx.restore();
           }
 
+          // Render attacking partners BEFORE defenders so defenders always appear cleanly on top
+          drawAttackingPartners(ctx, player, defenders, nowMs, isPlaying, sim.submerge);
+
           for (var d = 0; d < defenders.length; d++) {
             drawDefender(ctx, defenders[d], nowMs);
           }
 
-          drawAttackingPartners(ctx, player, defenders, nowMs, isPlaying, sim.submerge);
           drawPlayerBall(ctx, player, nowMs, isPlaying);
-          drawGrassParticles(ctx, sim.grassParticles);
 
           for (var c = 0; c < callouts.length; c++) {
             var co = callouts[c];
@@ -2445,7 +2356,6 @@
             speeds: activeMode === 'blitz' ? getBlitzSpeeds(1) : getDefaultSpeeds(),
             queue: [],
             submerge: createSubmergeState(),
-            grassParticles: [],
             lastTimestamp: null
           };
         }
@@ -3018,24 +2928,8 @@
             } else if ((targetSub === 0 || isLaneCarrier) && sst.wasSubmerged) {
               sst.wasSubmerged = false;
               sst.emergePop = 1;
-              var wingOff = sch === 'C' ? 0 : 4;
-              spawnGrassPopBurst(sim.grassParticles, SLOTS[sch], p.y + p.height / 2 + 10 + wingOff, 12);
             }
             sst.emergePop = Math.max(0, sst.emergePop - deltaTime * 4.2);
-          }
-
-          // Update flying grass particles
-          for (var gpi = sim.grassParticles.length - 1; gpi >= 0; gpi--) {
-            var gpt = sim.grassParticles[gpi];
-            gpt.age += deltaTime;
-            if (gpt.age >= gpt.duration) {
-              sim.grassParticles.splice(gpi, 1);
-              continue;
-            }
-            gpt.x += gpt.vx * deltaTime;
-            gpt.y += gpt.vy * deltaTime;
-            gpt.vy += 240 * deltaTime;
-            gpt.rot += gpt.vrot * deltaTime;
           }
 
           // 6. Scroll Pitch & Zone Speed
@@ -3094,7 +2988,6 @@
             sim.player.speed = 170 * sim.coef;
             sim.queue = [];
             sim.submerge = createSubmergeState();
-            sim.grassParticles = [];
             sim.lastTimestamp = null;
 
             modal = null;
@@ -3107,7 +3000,6 @@
           sim.defenders = [];
           sim.callouts = [];
           sim.submerge = createSubmergeState();
-          sim.grassParticles = [];
           sim.nextDefenderTime = 1;
           sim.player = createInitialPlayer(sim.coef);
 
