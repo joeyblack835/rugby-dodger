@@ -1706,7 +1706,16 @@
           ctx.closePath();
         }
 
-        function drawDefender(ctx, defender, nowMs) {
+        // Reusable offscreen buffer for smooth bottom-up fade of overtaken defenders
+        var defenderFadeCanvas = document.createElement('canvas');
+        defenderFadeCanvas.width = 96;
+        defenderFadeCanvas.height = 96;
+        var defenderFadeCtx = defenderFadeCanvas.getContext('2d');
+
+        function drawDefender(ctx, defender, nowMs, submerge) {
+          var sub = defender.ghost ? 0 : Math.max(0, Math.min(1, submerge || 0));
+          if (sub >= 0.99) return;
+
           var cx = defender.x + defender.visualSize / 2;
           var cy = defender.y + defender.visualSize / 2;
 
@@ -1717,77 +1726,108 @@
 
           var stride = Math.sin(nowMs * 0.014 + defender.id * 1.7) * 2.5;
 
-          ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+          // Ground shadow (softens smoothly as an overtaken defender submerges)
+          ctx.fillStyle = 'rgba(0, 0, 0, ' + (0.28 * (1 - sub * 0.85)).toFixed(3) + ')';
           ctx.beginPath();
           ctx.ellipse(cx + 3, cy + 8, 30, 18, 0, 0, Math.PI * 2);
           ctx.fill();
 
-          ctx.translate(cx, cy);
+          var useSoftFade = !defender.ghost && sub > 0.01 && defenderFadeCtx;
+          var targetCtx = useSoftFade ? defenderFadeCtx : ctx;
+
+          if (useSoftFade) {
+            defenderFadeCtx.save();
+            defenderFadeCtx.setTransform(1, 0, 0, 1, 0, 0);
+            defenderFadeCtx.clearRect(0, 0, defenderFadeCanvas.width, defenderFadeCanvas.height);
+            defenderFadeCtx.globalCompositeOperation = 'source-over';
+            defenderFadeCtx.globalAlpha = 1;
+            defenderFadeCtx.translate(48, 48);
+          } else {
+            ctx.translate(cx, cy);
+          }
 
           // Outstretched tackling arms
-          ctx.strokeStyle = '#E2A87E';
-          ctx.lineWidth = 8;
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(-24, -2);
-          ctx.quadraticCurveTo(-34, 14 + stride * 0.5, -26, 26);
-          ctx.moveTo(24, -2);
-          ctx.quadraticCurveTo(34, 14 - stride * 0.5, 26, 26);
-          ctx.stroke();
+          targetCtx.strokeStyle = '#E2A87E';
+          targetCtx.lineWidth = 8;
+          targetCtx.lineCap = 'round';
+          targetCtx.beginPath();
+          targetCtx.moveTo(-24, -2);
+          targetCtx.quadraticCurveTo(-34, 14 + stride * 0.5, -26, 26);
+          targetCtx.moveTo(24, -2);
+          targetCtx.quadraticCurveTo(34, 14 - stride * 0.5, 26, 26);
+          targetCtx.stroke();
 
           // Boots
-          ctx.fillStyle = '#0F172A';
-          ctx.beginPath();
-          ctx.ellipse(-11, -18 + stride, 6, 9, -0.1, 0, Math.PI * 2);
-          ctx.ellipse(11, -18 - stride, 6, 9, 0.1, 0, Math.PI * 2);
-          ctx.fill();
+          targetCtx.fillStyle = '#0F172A';
+          targetCtx.beginPath();
+          targetCtx.ellipse(-11, -18 + stride, 6, 9, -0.1, 0, Math.PI * 2);
+          targetCtx.ellipse(11, -18 - stride, 6, 9, 0.1, 0, Math.PI * 2);
+          targetCtx.fill();
 
           // Padded crimson jersey torso
-          drawRoundedRect(ctx, -27, -15, 54, 30, 13);
-          ctx.fillStyle = defender.ghost ? '#64748B' : '#991B1B';
-          ctx.fill();
-          ctx.lineWidth = 2;
-          ctx.strokeStyle = '#450A0A';
-          ctx.stroke();
+          drawRoundedRect(targetCtx, -27, -15, 54, 30, 13);
+          targetCtx.fillStyle = defender.ghost ? '#64748B' : '#991B1B';
+          targetCtx.fill();
+          targetCtx.lineWidth = 2;
+          targetCtx.strokeStyle = '#450A0A';
+          targetCtx.stroke();
 
           // Chest hoop
-          ctx.fillStyle = defender.ghost ? '#CBD5E1' : '#F8FAFC';
-          ctx.fillRect(-25, -4, 50, 7);
+          targetCtx.fillStyle = defender.ghost ? '#CBD5E1' : '#F8FAFC';
+          targetCtx.fillRect(-25, -4, 50, 7);
 
           // Shoulder pads
-          ctx.fillStyle = defender.ghost ? '#475569' : '#DC2626';
-          ctx.beginPath();
-          ctx.ellipse(-20, 0, 8, 12, 0.2, 0, Math.PI * 2);
-          ctx.ellipse(20, 0, 8, 12, -0.2, 0, Math.PI * 2);
-          ctx.fill();
+          targetCtx.fillStyle = defender.ghost ? '#475569' : '#DC2626';
+          targetCtx.beginPath();
+          targetCtx.ellipse(-20, 0, 8, 12, 0.2, 0, Math.PI * 2);
+          targetCtx.ellipse(20, 0, 8, 12, -0.2, 0, Math.PI * 2);
+          targetCtx.fill();
 
           // Scrum cap & head
-          ctx.fillStyle = '#1E293B';
-          ctx.beginPath();
-          ctx.arc(0, 4, 12, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.lineWidth = 1.5;
-          ctx.strokeStyle = '#475569';
-          ctx.stroke();
+          targetCtx.fillStyle = '#1E293B';
+          targetCtx.beginPath();
+          targetCtx.arc(0, 4, 12, 0, Math.PI * 2);
+          targetCtx.fill();
+          targetCtx.lineWidth = 1.5;
+          targetCtx.strokeStyle = '#475569';
+          targetCtx.stroke();
 
-          ctx.fillStyle = '#E2A87E';
-          ctx.beginPath();
-          ctx.arc(0, 10, 6.5, 0, Math.PI);
-          ctx.fill();
+          targetCtx.fillStyle = '#E2A87E';
+          targetCtx.beginPath();
+          targetCtx.arc(0, 10, 6.5, 0, Math.PI);
+          targetCtx.fill();
 
           // Jersey number
-          ctx.font = '800 10px "Barlow Condensed", "Arial Narrow", sans-serif';
-          ctx.fillStyle = '#0F172A';
-          ctx.textAlign = 'center';
-          ctx.fillText(String(defender.jerseyNumber), 0, -6);
+          targetCtx.font = '800 10px "Barlow Condensed", "Arial Narrow", sans-serif';
+          targetCtx.fillStyle = '#0F172A';
+          targetCtx.textAlign = 'center';
+          targetCtx.fillText(String(defender.jerseyNumber), 0, -6);
 
           if (defender.ghost) {
-            ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
-            ctx.lineWidth = 1.5;
-            ctx.setLineDash([4, 4]);
-            ctx.beginPath();
-            ctx.arc(0, 0, 40, 0, Math.PI * 2);
-            ctx.stroke();
+            targetCtx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
+            targetCtx.lineWidth = 1.5;
+            targetCtx.setLineDash([4, 4]);
+            targetCtx.beginPath();
+            targetCtx.arc(0, 0, 40, 0, Math.PI * 2);
+            targetCtx.stroke();
+          }
+
+          if (useSoftFade) {
+            defenderFadeCtx.restore();
+            var fadeBottom = 48 + (32 - sub * 62);
+            var fadeTop = fadeBottom - 18;
+            var fadeGrad = defenderFadeCtx.createLinearGradient(0, fadeTop, 0, fadeBottom);
+            fadeGrad.addColorStop(0, 'rgba(0, 0, 0, 1)');
+            fadeGrad.addColorStop(0.55, 'rgba(0, 0, 0, 0.42)');
+            fadeGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            defenderFadeCtx.save();
+            defenderFadeCtx.setTransform(1, 0, 0, 1, 0, 0);
+            defenderFadeCtx.globalCompositeOperation = 'destination-in';
+            defenderFadeCtx.fillStyle = fadeGrad;
+            defenderFadeCtx.fillRect(0, 0, defenderFadeCanvas.width, defenderFadeCanvas.height);
+            defenderFadeCtx.restore();
+
+            ctx.drawImage(defenderFadeCanvas, cx - 48, cy - 48);
           }
 
           ctx.restore();
@@ -2294,8 +2334,41 @@
           // Render attacking partners BEFORE defenders so defenders always appear cleanly on top
           drawAttackingPartners(ctx, player, defenders, nowMs, isPlaying, sim.submerge);
 
+          // Compute smooth overtake submerge for overlapping active non-ghost defenders in the same lane
+          var defenderDrawList = [];
           for (var d = 0; d < defenders.length; d++) {
-            drawDefender(ctx, defenders[d], nowMs);
+            defenderDrawList.push({ defender: defenders[d], submerge: 0, isOvertaking: false });
+          }
+          for (var a = 0; a < defenderDrawList.length; a++) {
+            var da = defenderDrawList[a].defender;
+            if (da.ghost) continue;
+            for (var b = a + 1; b < defenderDrawList.length; b++) {
+              var db = defenderDrawList[b].defender;
+              if (db.ghost || da.channel !== db.channel) continue;
+              var cyA = da.y + da.visualSize / 2;
+              var cyB = db.y + db.visualSize / 2;
+              var dy = Math.abs(cyA - cyB);
+              if (dy >= 82) continue;
+              var overlapSub = dy <= 34 ? 1 : (82 - dy) / (82 - 34);
+              var aIsFaster = da.speed !== db.speed
+                ? da.speed > db.speed
+                : (da.y < db.y || (da.y === db.y && da.id > db.id));
+              var slowerEntry = aIsFaster ? defenderDrawList[b] : defenderDrawList[a];
+              var fasterEntry = aIsFaster ? defenderDrawList[a] : defenderDrawList[b];
+              if (overlapSub > slowerEntry.submerge) {
+                slowerEntry.submerge = overlapSub;
+              }
+              fasterEntry.isOvertaking = true;
+            }
+          }
+          // Render submerged slower defenders first so faster overtaking defenders stay cleanly on top
+          defenderDrawList.sort(function (x, y) {
+            if (x.submerge !== y.submerge) return y.submerge - x.submerge;
+            if (x.isOvertaking !== y.isOvertaking) return x.isOvertaking ? 1 : -1;
+            return x.defender.id - y.defender.id;
+          });
+          for (var di = 0; di < defenderDrawList.length; di++) {
+            drawDefender(ctx, defenderDrawList[di].defender, nowMs, defenderDrawList[di].submerge);
           }
 
           drawPlayerBall(ctx, player, nowMs, isPlaying);
