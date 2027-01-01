@@ -1850,7 +1850,7 @@
             { channel: 'R', jersey: '14' }
           ];
           var formationBaseY = PLAYER_BASE_Y + player.height / 2 + 10;
-          var fallbackOffsets = getFormationTargetOffsets(player.isPassing ? player.targetChannel : player.channel);
+          var fallbackOffsets = getFormationTargetOffsets(player.channel);
 
           for (var idx = 0; idx < lanes.length; idx++) {
             var lane = lanes[idx];
@@ -2953,7 +2953,7 @@
             move = Math.sign(move) * currentMaxSpeed * deltaTime;
           }
 
-          var targetFormation = getFormationTargetOffsets(p.isPassing ? p.targetChannel : p.channel);
+          var targetFormation = getFormationTargetOffsets(p.channel);
           var formChannels = ['L', 'C', 'R'];
           var formLerp = Math.min(1, deltaTime * 12);
           for (var fi = 0; fi < formChannels.length; fi++) {
@@ -3006,7 +3006,7 @@
             if (p.isPassing) {
               var passDenom = p.targetX - p.startX;
               var passP = passDenom === 0 ? 1 : Math.max(0, Math.min(1, (p.x - p.startX) / passDenom));
-              var destY = PLAYER_BASE_Y + targetFormation[p.targetChannel];
+              var destY = PLAYER_BASE_Y + sim.formation[p.targetChannel];
               p.y = p.startY + (destY - p.startY) * passP;
             } else {
               p.y = PLAYER_BASE_Y + sim.formation[p.channel];
